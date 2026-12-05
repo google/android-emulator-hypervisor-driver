@@ -2946,8 +2946,10 @@ static int emulator_cmpxchg_emulated(struct x86_emulate_ctxt *ctxt,
 		goto emul_write;
 
 	kaddr = kmap_atomic(kmap_mdl);
-	if (!kaddr)
+	if (!kaddr) {
+		kvm_release_page(kmap_mdl);
 		goto emul_write;
+	}
 	kaddr += offset_in_page(gpa);
 	switch (bytes) {
 	case 1:
@@ -2966,6 +2968,7 @@ static int emulator_cmpxchg_emulated(struct x86_emulate_ctxt *ctxt,
 		BUG();
 	}
 	kunmap_atomic(kmap_mdl);
+	kvm_release_page(kmap_mdl);
 
 	if (!exchanged)
 		return X86EMUL_CMPXCHG_FAILED;
