@@ -1755,14 +1755,17 @@ NTSTATUS kvm_vcpu_release(PDEVICE_OBJECT pDevObj, PIRP pIrp)
 	return 0;
 }
 
-static int kvm_vm_ioctl_create_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp, void *arg)
+static int kvm_vm_ioctl_create_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp)
 {
 	int r;
 	struct kvm_vcpu *vcpu;
 	struct aehd_device_extension *devext = pDevObj->DeviceExtension;
 	struct kvm *kvm = devext->PrivData;
 	HANDLE handle;
-	int id = *(int *)arg;
+	int id;
+
+	if (aehdCopyInputBuffer(pIrp, 0, &id, sizeof(id)))
+		return -EFAULT;
 
 	mutex_lock(&kvm->lock);
 	if (id >= AEHD_MAX_VCPU_ID)
@@ -1833,12 +1836,15 @@ vcpu_decrement:
 	return r;
 }
 
-static int kvm_vm_ioctl_kick_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp, void *arg)
+static int kvm_vm_ioctl_kick_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp)
 {
 	struct kvm_vcpu *vcpu;
 	struct aehd_device_extension *devext = pDevObj->DeviceExtension;
 	struct kvm *kvm = devext->PrivData;
-	int id = *(int *)arg;
+	int id;
+
+	if (aehdCopyInputBuffer(pIrp, 0, &id, sizeof(id)))
+		return -EFAULT;
 
 	if (id >= AEHD_MAX_VCPU_ID)
 		return -EINVAL;
@@ -2074,13 +2080,14 @@ NTSTATUS kvm_vm_ioctl(PDEVICE_OBJECT pDevObj, PIRP pIrp,
 		return -EIO;
 	switch (ioctl) {
 	case AEHD_CREATE_VCPU:
-		r = kvm_vm_ioctl_create_vcpu(pDevObj, pIrp, argp);
+		r = kvm_vm_ioctl_create_vcpu(pDevObj, pIrp);
 		break;
 	case AEHD_SET_USER_MEMORY_REGION: {
 		struct kvm_userspace_memory_region kvm_userspace_mem;
 
 		r = -EFAULT;
-		RtlCopyBytes(&kvm_userspace_mem, pIrp->AssociatedIrp.SystemBuffer, sizeof(kvm_userspace_mem));
+		if (aehdCopyInputBuffer(pIrp, 0, &kvm_userspace_mem, sizeof(kvm_userspace_mem)))
+			goto out;
 		r = kvm_vm_ioctl_set_memory_region(kvm, &kvm_userspace_mem);
 		break;
 	}
@@ -2094,14 +2101,14 @@ NTSTATUS kvm_vm_ioctl(PDEVICE_OBJECT pDevObj, PIRP pIrp,
 		break;
 	}
 	case AEHD_KICK_VCPU:
-		r = kvm_vm_ioctl_kick_vcpu(pDevObj, pIrp, argp);
+		r = kvm_vm_ioctl_kick_vcpu(pDevObj, pIrp);
 		break;
 #ifdef CONFIG_HAVE_AEHD_MSI
 	case AEHD_SIGNAL_MSI: {
 		struct kvm_msi msi;
 
 		r = -EFAULT;
-		if (copy_from_user(&msi, argp, sizeof(msi)))
+		if (aehdCopyInputBuffer(pIrp, 0, &msi, sizeof(msi)))
 			goto out;
 		r = kvm_send_userspace_msi(kvm, &msi);
 		break;
@@ -2158,11 +2165,17 @@ out_free_irq_routing:
 		vfree(entries);
 		break;
 	}
-	case AEHD_CHECK_EXTENSION:
-		r = kvm_vm_ioctl_check_extension_generic(kvm, *(long *)argp);
+	case AEHD_CHECK_EXTENSION: {
+		long ext;
+
+		r = -EFAULT;
+		if (aehdCopyInputBuffer(pIrp, 0, &ext, sizeof(ext)))
+			goto out;
+		r = kvm_vm_ioctl_check_extension_generic(kvm, ext);
 		aehdUpdateReturnBuffer(pIrp, 0, &r, sizeof(r));
 		r = STATUS_SUCCESS;
 		break;
+	}
 	default:
 		r = kvm_arch_vm_ioctl(devext, pIrp, ioctl);
 	}
@@ -2192,7 +2205,6 @@ NTSTATUS kvm_dev_ioctl(PDEVICE_OBJECT pDevObj, PIRP pIrp,
 {
 	long r = -EINVAL;
 	struct aehd_device_extension *devext = pDevObj->DeviceExtension;
-	void* pin = pIrp->AssociatedIrp.SystemBuffer;
 
 	switch (ioctl) {
 	case AEHD_GET_API_VERSION:
@@ -2203,11 +2215,16 @@ NTSTATUS kvm_dev_ioctl(PDEVICE_OBJECT pDevObj, PIRP pIrp,
 	case AEHD_CREATE_VM:
 		r = kvm_dev_ioctl_create_vm(pDevObj, pIrp, 0);
 		break;
-	case AEHD_CHECK_EXTENSION:
-		r = kvm_vm_ioctl_check_extension_generic(NULL, *(long *)pin);
+	case AEHD_CHECK_EXTENSION: {
+		long ext;
+
+		if (aehdCopyInputBuffer(pIrp, 0, &ext, sizeof(ext)))
+			return -EFAULT;
+		r = kvm_vm_ioctl_check_extension_generic(NULL, ext);
 		aehdUpdateReturnBuffer(pIrp, 0, &r, sizeof(r));
 		r = STATUS_SUCCESS;
 		break;
+	}
 	case AEHD_GET_VCPU_MMAP_SIZE:
 		long mmap_size = 2 * PAGE_SIZE;
 		r = aehdUpdateReturnBuffer(pIrp, 0, &mmap_size, sizeof(mmap_size));

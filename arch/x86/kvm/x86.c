@@ -2247,9 +2247,15 @@ long kvm_arch_vm_ioctl(struct aehd_device_extension *devext,
 		r = kvm_vm_ioctl_set_identity_map_addr(kvm, ident_addr);
 		break;
 	}
-	case AEHD_SET_NR_MMU_PAGES:
-		r = kvm_vm_ioctl_set_nr_mmu_pages(kvm, *(unsigned int*)argp);
+	case AEHD_SET_NR_MMU_PAGES: {
+		unsigned int nr_mmu_pages;
+
+		r = -EFAULT;
+		if (aehdCopyInputBuffer(pIrp, 0, &nr_mmu_pages, sizeof(nr_mmu_pages)))
+			goto out;
+		r = kvm_vm_ioctl_set_nr_mmu_pages(kvm, nr_mmu_pages);
 		break;
+	}
 	case AEHD_GET_NR_MMU_PAGES:
 		r = kvm_vm_ioctl_get_nr_mmu_pages(kvm);
 		break;
@@ -2334,15 +2340,21 @@ long kvm_arch_vm_ioctl(struct aehd_device_extension *devext,
 		kfree(chip);
 		break;
 	}
-	case AEHD_SET_BOOT_CPU_ID:
+	case AEHD_SET_BOOT_CPU_ID: {
+		u32 bsp_vcpu_id;
+
+		r = -EFAULT;
+		if (aehdCopyInputBuffer(pIrp, 0, &bsp_vcpu_id, sizeof(bsp_vcpu_id)))
+			goto out;
 		r = 0;
 		mutex_lock(&kvm->lock);
 		if (kvm->created_vcpus)
 			r = -EBUSY;
 		else
-			kvm->arch.bsp_vcpu_id = *(u32 *)argp;
+			kvm->arch.bsp_vcpu_id = bsp_vcpu_id;
 		mutex_unlock(&kvm->lock);
 		break;
+	}
 	case AEHD_ENABLE_CAP: {
 		struct kvm_enable_cap cap;
 
