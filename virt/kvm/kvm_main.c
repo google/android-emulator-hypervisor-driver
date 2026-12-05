@@ -1764,10 +1764,10 @@ static int kvm_vm_ioctl_create_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp, void *arg
 	HANDLE handle;
 	int id = *(int *)arg;
 
-	mutex_lock(&kvm->lock);
-	if (id >= AEHD_MAX_VCPU_ID)
+	if (id < 0 || id >= AEHD_MAX_VCPU_ID)
 		return -EINVAL;
 
+	mutex_lock(&kvm->lock);
 	if (kvm->created_vcpus == AEHD_MAX_VCPUS) {
 		mutex_unlock(&kvm->lock);
 		return -EINVAL;
@@ -1840,7 +1840,7 @@ static int kvm_vm_ioctl_kick_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp, void *arg)
 	struct kvm *kvm = devext->PrivData;
 	int id = *(int *)arg;
 
-	if (id >= AEHD_MAX_VCPU_ID)
+	if (id < 0 || id >= AEHD_MAX_VCPU_ID)
 		return -EINVAL;
 
 	vcpu = kvm_get_vcpu_by_id(kvm, id);
