@@ -1794,6 +1794,12 @@ static int kvm_vm_ioctl_create_vcpu(PDEVICE_OBJECT pDevObj, PIRP pIrp, void *arg
 
 	BUG_ON(kvm->vcpus[atomic_read(&kvm->online_vcpus)]);
 
+	if (IoGetCurrentIrpStackLocation(pIrp)->Parameters.DeviceIoControl.OutputBufferLength
+	    < sizeof(handle)) {
+		r = -E2BIG;
+		goto unlock_vcpu_destroy;
+	}
+
 	/* Now it's all set up, let userspace reach it */
 	kvm_get_kvm(kvm);
 	r = aehdCreateVMDevice(&handle, kvm->vm_id, id, vcpu);
