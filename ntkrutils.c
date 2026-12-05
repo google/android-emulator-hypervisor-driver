@@ -253,7 +253,7 @@ size_t __declspec(noinline) __vm_mmap(struct file *notused, size_t addr,
  free_mdl:
 	IoFreeMdl(pMDL);
  free_pmem:
-	if (keva)
+	if (!keva)
 		ExFreePoolWithTag(pMem, AEHD_POOL_TAG);
  free_node:
 	ExFreePoolWithTag(node, AEHD_POOL_TAG);
