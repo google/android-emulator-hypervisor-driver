@@ -203,7 +203,7 @@ NTSTATUS aehdCreateVMDevice(PHANDLE pHandle,
 	IO_STATUS_BLOCK ioStatBlock;
 	struct aehd_device_extension *pDevExt;
 
-	RtlInitEmptyUnicodeString(&deviceName, wDeviceName, 64);
+	RtlInitEmptyUnicodeString(&deviceName, wDeviceName, sizeof(wDeviceName));
 
 	if (vcpuNumber == -1)
 		RtlUnicodeStringPrintf(&deviceName,
@@ -259,33 +259,40 @@ NTSTATUS aehdDeleteVMDevice(PDEVICE_OBJECT pDevObj,
 			   UINT32 vmNumber, INT32 vcpuNumber)
 {
 	UNICODE_STRING deviceName;
-	WCHAR wDeviceName[32] = { 0 };
+	WCHAR wDeviceName[64] = { 0 };
 	PFILE_OBJECT pFileObj = NULL;
 	NTSTATUS rc;
 
 	// If Device Object is already specified, simple delete it
-	if (pDevObj)
+	if (pDevObj) {
 		IoDeleteDevice(pDevObj);
+		return STATUS_SUCCESS;
+	}
 
 	// We need to locate the device object first
-	RtlInitEmptyUnicodeString(&deviceName, wDeviceName, 32);
+	RtlInitEmptyUnicodeString(&deviceName, wDeviceName, sizeof(wDeviceName));
 
 	if (vcpuNumber == -1)
-		RtlUnicodeStringPrintf(&deviceName,
-				       L"\\Device\\AEHD_vm%d", vmNumber);
+		rc = RtlUnicodeStringPrintf(&deviceName,
+					    L"\\Device\\AEHD_vm%d", vmNumber);
 	else if (vcpuNumber >= 0 && vcpuNumber <= 128)
-		RtlUnicodeStringPrintf(&deviceName,
-				       L"\\Device\\AEHD_vm%d_vcpu%d",
-				       vmNumber,
-				       vcpuNumber);
+		rc = RtlUnicodeStringPrintf(&deviceName,
+					    L"\\Device\\AEHD_vm%d_vcpu%d",
+					    vmNumber,
+					    vcpuNumber);
+	else
+		return STATUS_INVALID_PARAMETER;
+
+	if (!NT_SUCCESS(rc))
+		goto out;
 
 	rc = IoGetDeviceObjectPointer(&deviceName,
 				      FILE_ALL_ACCESS,
 				      &pFileObj,
 				      &pDevObj);
-	ObDereferenceObject(pFileObj);
 	if (!NT_SUCCESS(rc))
 		goto out;
+	ObDereferenceObject(pFileObj);
 
 	IoDeleteDevice(pDevObj);
 out:
